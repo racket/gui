@@ -33,10 +33,14 @@
 (test v 'yield-run 9)
 
 (define d (make-object dialog% "hello"))
-(thread (lambda () 
+(thread (lambda ()
 	  (sync (system-idle-evt))
-	  (queue-callback (lambda () (set! v 11)))
-	  (send d show #f)))
+	  ;; Queue the callback and hide the dialog in the eventspace's
+	  ;; handler thread, so that the dialog's event loop cannot run
+	  ;; the callback before the dialog is hidden
+	  (queue-callback (lambda ()
+			    (queue-callback (lambda () (set! v 11)))
+			    (send d show #f)))))
 (queue-callback (lambda () (set! v 10)))
 (send d show #t)
 (test v 'dialog-wait 10)
