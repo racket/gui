@@ -1,6 +1,7 @@
 #lang racket/base
 
 (require racket/class
+         racket/contract
          racket/unit
          racket/file
          racket/match
@@ -39,16 +40,11 @@
                    [else "PLT-autosave-toc.rktd"]))))
   (define toc-path (current-toc-path))
 
-  #|
-
-  The toc files contain `autosave-toc` entries
-
-  autosave-toc ::= (listof autosave-to-entry)
-  autosave-toc-entry ::=
-    (list/c (or/c #f bytes[filename])  -- filename of the edited file (#f if not yet saved)
-            bytes[filename]))          -- filename of the autosave file
-
-  |#
+  ;; The toc files contain `autosave-toc` entries
+  (define autosave-toc-entry/c
+    (list/c (or/c #f bytes?) ;; filename of the edited file (#f if not yet saved)
+            bytes?))         ;; filename of the autosave file
+  (define autosave-toc/c (listof autosave-toc-entry/c))
 
   (define (with-autosave-filesystem-lock thunk)
     (define autosave-toc-save-filename (current-toc-path))
@@ -65,7 +61,15 @@
     (define path (current-toc-path))
     (cond
       [(file-exists? path)
-       (call-with-input-file path read)]
+       (define toc-content
+         (with-handlers ([exn:fail:read? (λ (x) '())])
+           (call-with-input-file path read)))
+       (cond
+         [(list? toc-content)
+          (for/list ([ele (in-list toc-content)]
+                     #:when (autosave-toc-entry/c ele))
+            ele)]
+         [else '()])]
       [else '()]))
 
   ;; autosave-toc -> void
