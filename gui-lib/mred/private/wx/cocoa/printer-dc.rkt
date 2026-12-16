@@ -4,6 +4,10 @@
          racket/draw/private/local
          racket/draw/private/dc
          racket/draw/unsafe/cairo
+         (only-in racket/draw/private/cairo-dispatch
+                  skia-requested? create-document-cr finish-document-cr
+                  [cairo_destroy d:cairo_destroy]
+                  [cairo_show_page d:cairo_show_page])
          racket/draw/private/bitmap
          racket/draw/private/bitmap-dc
          racket/draw/private/record-dc
@@ -25,6 +29,29 @@
 (import-class NSPrintOperation NSView NSGraphicsContext
               NSPrintInfo NSDictionary NSPageLayout
               NSNumber)
+
+(define _CGPDFDocumentRef (_cpointer 'CGPDFDocumentRef))
+(define _CGPDFPageRef (_cpointer 'CGPDFPageRef))
+(define _CGDataProviderRef (_cpointer 'CGDataProviderRef))
+(define _CFDataRef (_cpointer 'CFDataRef))
+(define-cf CFDataCreate (_fun _pointer _bytes _long -> _CFDataRef))
+(define-cf CFRelease (_fun _pointer -> _void))
+(define-appserv CGDataProviderCreateWithCFData (_fun _CFDataRef -> _CGDataProviderRef))
+(define-appserv CGDataProviderRelease (_fun _CGDataProviderRef -> _void))
+(define-appserv CGPDFDocumentCreateWithProvider (_fun _CGDataProviderRef
+                                                      -> (_or-null _CGPDFDocumentRef)))
+(define-appserv CGPDFDocumentRelease (_fun _CGPDFDocumentRef -> _void))
+(define-appserv CGPDFDocumentGetPage (_fun _CGPDFDocumentRef _size -> (_or-null _CGPDFPageRef)))
+(define-appserv CGContextDrawPDFPage (_fun _CGContextRef _CGPDFPageRef -> _void))
+
+;; Converts PDF bytes to a CoreGraphics PDF document, or #f
+(define (bytes->pdf-document bstr)
+  (define data (CFDataCreate #f bstr (bytes-length bstr)))
+  (define provider (CGDataProviderCreateWithCFData data))
+  (CFRelease data)
+  (begin0
+    (CGPDFDocumentCreateWithProvider provider)
+    (CGDataProviderRelease provider)))
 
 (define NSPortraitOrientation  0)
 (define NSLandscapeOrientation 1)
@@ -125,7 +152,11 @@
   (class (record-dc-mixin (dc-mixin bitmap-dc-backend%))
     (init [parent #f])
 
-    (super-make-object (make-object quartz-bitmap% 1 1))
+    ;; With Skia, pages are replayed into a PDF document that is drawn to the printer, so
+    ;; the bitmap is used only for measuring
+    (super-make-object (if skia-requested?
+                           (make-object bitmap% 1 1)
+                           (make-object quartz-bitmap% 1 1)))
 
     (inherit get-recorded-command
              reset-recording)
@@ -179,21 +210,51 @@
                                        (+ (NSPoint-y (NSRect-origin b))
                                           (NSSize-height (NSRect-size b))))
                                     page-scaling))
-          (let* ([surface (cairo_quartz_surface_create_for_cg_context 
-                           cg 
-                           (inexact->exact (ceiling (/ page-width page-scaling)))
-                           (inexact->exact (ceiling (/ page-height page-scaling))))]
-                 [cr (cairo_create surface)])
-            (cairo_surface_destroy surface)
-            (let ([dc (make-object (dc-mixin
-                                    (class default-dc-backend%
-                                      (define/override (get-cr) cr)
-                                      (super-new))))])
-              (let ([proc (list-ref (reverse pages) current-page)])
-                (proc dc)))
-            (cairo_destroy cr)))
+          (define w (inexact->exact (ceiling (/ page-width page-scaling))))
+          (define h (inexact->exact (ceiling (/ page-height page-scaling))))
+          (define doc (get-pdf-document w h))
+          (define page (and doc (CGPDFDocumentGetPage doc (add1 current-page))))
+          (cond
+            [page
+             ;; The context's y-axis points down, while a PDF page's points up
+             (CGContextClipToRect cg (make-NSRect (make-NSPoint 0 0) (make-NSSize w h)))
+             (CGContextTranslateCTM cg 0 h)
+             (CGContextScaleCTM cg 1 -1)
+             (CGContextDrawPDFPage cg page)]
+            [(not skia-requested?)
+             (let* ([surface (cairo_quartz_surface_create_for_cg_context cg w h)]
+                    [cr (cairo_create surface)])
+               (cairo_surface_destroy surface)
+               (send (make-page-dc cr) replay-page current-page)
+               (cairo_destroy cr))]
+            [else (void)]))
 
         (tellv view-cocoa unlockFocus)))
+
+    (define/private (make-page-dc cr)
+      (make-object (dc-mixin
+                    (class default-dc-backend%
+                      (define/override (get-cr) cr)
+                      (define/public (replay-page i)
+                        ((list-ref (reverse pages) i) this))
+                      (super-new)))))
+
+    ;; With Skia, all pages are replayed once into a PDF document, which is kept until
+    ;; printing ends
+    (define pdf-doc #f)
+    (define/private (get-pdf-document w h)
+      (or pdf-doc
+          (and skia-requested?
+               (let ([cr (create-document-cr 'pdf w h)])
+                 (and cr
+                      (let ([dc (make-page-dc cr)])
+                        (for ([i (in-range (length pages))])
+                          (send dc replay-page i)
+                          (d:cairo_show_page cr))
+                        (define bstr (finish-document-cr cr))
+                        (d:cairo_destroy cr)
+                        (set! pdf-doc (bytes->pdf-document bstr))
+                        pdf-doc))))))
 
     (define/override (end-doc)
       (promote-to-gui!)
@@ -213,5 +274,8 @@
       (atomically
        (let ([front (get-front)])
          (tellv op-cocoa runOperation)
+         (when pdf-doc
+           (CGPDFDocumentRelease pdf-doc)
+           (set! pdf-doc #f))
          (when front
            (tellv (send front get-cocoa-window) makeKeyAndOrderFront: #f)))))))
