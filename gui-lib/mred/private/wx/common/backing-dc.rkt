@@ -6,7 +6,7 @@
          racket/draw/private/color
          racket/draw/private/local
          racket/draw/private/record-dc
-         racket/draw/unsafe/cairo
+         racket/draw/private/cairo-dispatch
          "../../lock.rkt"
          "queue.rkt")
 
@@ -66,7 +66,10 @@
     (set-recording-limit (if (and transparent?
                                   ;; Windows doesn't buffer the screen for us, so
                                   ;; always stick to a backing store
-                                  (not (eq? 'windows (system-type))))
+                                  (not (eq? 'windows (system-type)))
+                                  ;; Recorded commands are replayed with Cairo, so
+                                  ;; use a backing store when drawing with Skia
+                                  (not skia-requested?))
                              1024
                              -1))
 
@@ -150,6 +153,7 @@
               cr))))
 
     (define/override (release-cr cr)
+      (cr-drawing-done cr)
       (set! nada? #f)
       (when (zero? flush-suspends)
         (queue-backing-flush)))

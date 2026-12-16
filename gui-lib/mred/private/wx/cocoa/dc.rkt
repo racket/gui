@@ -4,6 +4,7 @@
          ffi/unsafe
          ffi/unsafe/objc
          racket/draw/unsafe/cairo
+         (only-in racket/draw/private/cairo-dispatch skia-requested?)
          racket/draw/private/bitmap
          racket/draw/private/local
          racket/draw/private/gl-context
@@ -14,7 +15,8 @@
          "../../lock.rkt"
          "../common/queue.rkt"
          "../common/backing-dc.rkt"
-         "cg.rkt")
+         "cg.rkt"
+         (only-in "image.rkt" draw-bitmap-to-cg))
 
 (provide 
  (protect-out dc%
@@ -55,11 +57,15 @@
                    (set! gl g)
                    g)))))
 
-    ;; Use a quartz bitmap so that text looks good:
+    ;; Use a quartz bitmap so that text looks good, unless drawing
+    ;; with Skia, which draws to an image bitmap:
     (define/override (make-backing-bitmap w h) 
-      (make-window-bitmap w h (send canvas get-cocoa-window) 
-                          trans?
-                          (send canvas is-flipped?)))
+      (if skia-requested?
+          (make-object bitmap% (max 1 w) (max 1 h) #f trans?
+                       (inexact->exact (display-bitmap-resolution 0 (lambda () 1))))
+          (make-window-bitmap w h (send canvas get-cocoa-window) 
+                              trans?
+                              (send canvas is-flipped?))))
 
     (def/override (copy [real? x] [real? y] [nonnegative-real? w] [nonnegative-real? h]
                         [real? x2] [real? y2])
@@ -128,11 +134,16 @@
                    (CGContextTranslateCTM cg 0 (unbox h))
                    (CGContextScaleCTM cg 1 -1))
                  (CGContextTranslateCTM cg dx dy)
+                 (unless (and (bm . is-a? . bitmap%)
+                              (begin
+                                (CGContextClipToRect cg (make-NSRect (make-NSPoint 0 0)
+                                                                     (make-NSSize (unbox w) (unbox h))))
+                                (draw-bitmap-to-cg cg bm (send canvas get-cocoa-window))))
                  (let* ([surface (cairo_quartz_surface_create_for_cg_context cg (unbox w) (unbox h))]
                         [cr (cairo_create surface)])
                    (cairo_surface_destroy surface)
                    (backing-draw-bm bm cr (unbox w) (unbox h))
-                   (cairo_destroy cr))])))))
+                   (cairo_destroy cr)))])))))
    (tellv ctx restoreGraphicsState)))
 
 (define (display-bitmap-resolution num fail)
@@ -155,13 +166,16 @@
 
 (define/top (make-screen-bitmap [exact-positive-integer? w]
                                 [exact-positive-integer? h])
-  (make-object quartz-bitmap% w h #t
-               (display-bitmap-resolution 0 void)))
+  (if skia-requested?
+      (make-object bitmap% w h #f #t
+                   (display-bitmap-resolution 0 void))
+      (make-object quartz-bitmap% w h #t
+                   (display-bitmap-resolution 0 void))))
 
 (define (make-window-bitmap w h win [trans? #t] [flipped? #f])
   (let ([w (max 1 w)]
         [h (max 1 h)])
-    (if win
+    (if (and win (not skia-requested?))
         (make-object layer-bitmap% w h win trans? flipped?)
         (make-screen-bitmap w h))))
 

@@ -2,10 +2,14 @@
 (require ffi/unsafe
          ffi/unsafe/objc
          racket/class
-         racket/draw/unsafe/cairo
+         (only-in racket/draw/private/cairo-dispatch cairo_surface_mark_dirty skia-requested?)
+         (except-in racket/draw/unsafe/cairo cairo_surface_mark_dirty)
          racket/draw/private/local
          racket/draw/unsafe/bstr
          racket/draw/private/bitmap
+         (only-in racket/draw/private/rsurface
+                  rsurface? rsurface-data rsurface-width rsurface-height
+                  rsurface-stride rsurface-format)
          "utils.rkt"
          "types.rkt"
          "const.rkt"
@@ -15,7 +19,8 @@
 
 (provide 
  (protect-out bitmap->image
-              image->bitmap))
+              image->bitmap
+              draw-bitmap-to-cg))
 
 (import-class NSImage NSGraphicsContext)
 
@@ -47,6 +52,59 @@
                                     -> _CGImageRef))
 
 (define-appserv CGContextDrawImage (_fun _CGContextRef _CGRect _CGImageRef -> _void))
+
+;; Draws the pixels of `bm` to `cg` with the bitmap's top-left corner at (0, 0) in a
+;; coordinate system where y increases downward, scaled by the bitmap's backing scale.
+;; If `win` is an NSWindow, the pixels are taken to be in the window's color space.
+;; Draws only if `bm` stores its pixels in Racket-allocated memory, and returns #t
+;; in that case; returns #f otherwise, so the caller can use Cairo.
+(define (draw-bitmap-to-cg cg bm [win #f])
+  (define s (send bm get-draw-surface))
+  (cond
+    [(rsurface? s)
+     (define pw (rsurface-width s))
+     (define ph (rsurface-height s))
+     (define sc (send bm get-backing-scale))
+     (define has-alpha? (eqv? (rsurface-format s) CAIRO_FORMAT_ARGB32))
+     (atomically
+      (define cs (or (let ([ns-cs (and win (tell win colorSpace))])
+                       (and ns-cs
+                            (let ([cs (tell #:type (_or-null _CGColorSpaceRef) ns-cs CGColorSpace)])
+                              (and cs (CGColorSpaceRetain cs)))))
+                     (CGDisplayCopyColorSpace (CGMainDisplayID))
+                     (CGColorSpaceCreateDeviceRGB)))
+      ;; The provider refers to the bitmap's memory without copying it; the image is
+      ;; drawn synchronously and released before the memory can change
+      (define provider (CGDataProviderCreateWithData #f (rsurface-data s)
+                                                     (* ph (rsurface-stride s)) #f))
+      (define image (CGImageCreate pw ph 8 32 (rsurface-stride s) cs
+                                   (bitwise-ior (if has-alpha?
+                                                    kCGImageAlphaPremultipliedFirst
+                                                    kCGImageAlphaNoneSkipFirst)
+                                                kCGBitmapByteOrder32Little)
+                                   provider #f #f 0))
+      (CGDataProviderRelease provider)
+      (CGColorSpaceRelease cs)
+      (define w (/ pw sc))
+      (define h (/ ph sc))
+      (CGContextSaveGState cg)
+      (CGContextSetInterpolationQuality cg kCGInterpolationNone)
+      (CGContextTranslateCTM cg 0 h)
+      (CGContextScaleCTM cg 1 -1)
+      (CGContextDrawImage cg (make-NSRect (make-NSPoint 0 0) (make-NSSize w h)) image)
+      (CGContextRestoreGState cg)
+      (CGImageRelease image))
+     #t]
+    [else #f]))
+
+;; Racket colors are device colors, so pixels are drawn in the color space of the
+;; destination window or else the main display, which avoids color matching
+(define-appserv CGColorSpaceRetain (_fun _CGColorSpaceRef -> _CGColorSpaceRef))
+(define-appserv CGMainDisplayID (_fun -> _uint32))
+(define-appserv CGDisplayCopyColorSpace (_fun _uint32 -> (_or-null _CGColorSpaceRef)))
+(define kCGInterpolationNone 1)
+(define-appserv CGContextSetInterpolationQuality (_fun _CGContextRef _int -> _void))
+(define-appserv CGImageRelease (_fun _CGImageRef -> _void))
 
 (define free-it
   (ffi-callback free (list _pointer) _void #f #t))
@@ -130,6 +188,49 @@
            i))))))
 
 (define (image->bitmap i)
+  (cond
+    [skia-requested?
+     (define s (tell #:type _NSSize i size))
+     (define w (NSSize-width s))
+     (define h (NSSize-height s))
+     (define bm (make-object bitmap%
+                             (max 1 (inexact->exact (ceiling w)))
+                             (max 1 (inexact->exact (ceiling h)))
+                             #f #t))
+     (define rs (send bm get-draw-surface))
+     (if (rsurface? rs)
+         (image->rsurface-bitmap i bm rs w h)
+         (image->quartz-bitmap i))]
+    [else (image->quartz-bitmap i)]))
+
+;; Draws the image directly into the bitmap's Racket-allocated memory
+(define (image->rsurface-bitmap i bm rs w h)
+  (define cs (CGColorSpaceCreateDeviceRGB))
+  (define cg (CGBitmapContextCreate (rsurface-data rs)
+                                    (rsurface-width rs) (rsurface-height rs)
+                                    8 (rsurface-stride rs) cs
+                                    (bitwise-ior kCGImageAlphaPremultipliedFirst
+                                                 kCGBitmapByteOrder32Little)))
+  (CGColorSpaceRelease cs)
+  (define gc (tell NSGraphicsContext
+                   graphicsContextWithGraphicsPort: #:type _pointer cg
+                   flipped: #:type _BOOL #f))
+  (tellv NSGraphicsContext saveGraphicsState)
+  (tellv NSGraphicsContext setCurrentContext: gc)
+  (let ([r (make-NSRect (make-NSPoint 0 0) (make-NSSize w h))])
+    (tellv i drawInRect: #:type _NSRect r fromRect: #:type _NSRect r
+           operation: #:type _int NSCompositeCopy fraction: #:type _CGFloat 1.0))
+  (tellv NSGraphicsContext restoreGraphicsState)
+  (CGContextRelease cg)
+  (cairo_surface_mark_dirty rs)
+  bm)
+
+(define-appserv CGBitmapContextCreate (_fun _pointer _size_t _size_t _size_t _size_t
+                                            _CGColorSpaceRef _uint32
+                                            -> _CGContextRef))
+(define-appserv CGContextRelease (_fun _CGContextRef -> _void))
+
+(define (image->quartz-bitmap i)
   (let* ([s (tell #:type _NSSize i size)]
          [w (NSSize-width s)]
          [h (NSSize-height s)]
