@@ -17,7 +17,7 @@ An @racket[editor-canvas%] object manages and displays a
                                       'hide-hscroll 'hide-vscroll 
                                       'auto-vscroll 'auto-hscroll 
                                       'resize-corner 'no-focus 'deleted 
-                                      'transparent)) null]
+                                      'transparent 'gpu)) null]
                  [scrolls-per-page (integer-in 1 10000) 100]
                  [label (or/c label-string? #f) #f]
                  [wheel-step (or/c (integer-in 1 10000) #f) 3]
@@ -82,6 +82,9 @@ The @racket[style] list can contain the following flags:
                              for information on the interaction of @racket['transparent] and 
                              offscreen buffering}
 
+ @item{@racket['gpu] --- requests drawing with the GPU (graphics
+       hardware) instead of the CPU; see @secref["canvas-gpu"]}
+
 ]
 
 While vertical scrolling of text editors is based on lines,
@@ -104,7 +107,7 @@ If @racket[horizontal-inset] is not @racket[5], it is passed on to the
 
 @WindowKWs[@racket[enabled]] @SubareaKWs[] @AreaKWs[]
 
-}
+@history[#:changed "1.82" @elem{Added the @racket['gpu] style.}]}
 
 
 @defmethod*[([(allow-scroll-to-last)
