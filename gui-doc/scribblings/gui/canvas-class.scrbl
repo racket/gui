@@ -13,7 +13,7 @@ A @racket[canvas%] object is a general-purpose window for drawing and
                  [style (listof (or/c 'border 'control-border 'combo 
                                       'vscroll 'hscroll 'resize-corner
                                       'gl 'no-autoclear 'transparent
-                                      'no-focus 'deleted)) null]
+                                      'no-focus 'deleted 'gpu)) null]
                  [paint-callback ((is-a?/c canvas%) (is-a?/c dc<%>) . -> . any) void]
                  [label (or/c label-string? #f) #f]
                  [gl-config (or/c (is-a?/c gl-config%) #f) #f]
@@ -71,7 +71,10 @@ The @racket[style] argument indicates one or more of the following styles:
                              @racket[parent]'s geometry; the canvas can be made active
                              later by calling @racket[parent]'s @method[area-container<%> add-child]
                              method}
- 
+
+ @item{@racket['gpu] --- requests drawing with the GPU (graphics
+       hardware) instead of the CPU; see @secref["canvas-gpu"]}
+
 ]
 
 The @racket['hscroll] and @racket['vscroll] styles create a
@@ -97,7 +100,7 @@ The @racket[gl-config] argument determines properties of an OpenGL
 
 @WindowKWs[@racket[enabled]] @SubareaKWs[] @AreaKWs[]
 
-}
+@history[#:changed "1.82" @elem{Added the @racket['gpu] style.}]}
 
 
 @defmethod[(get-gl-client-size) (values dimension-integer? dimension-integer?)]{
@@ -286,7 +289,8 @@ See also
            (is-a/c? bitmap%)]{
 
 Creates a bitmap that draws in a way that is the same as drawing to the
-canvas. See also @racket[make-screen-bitmap]
+canvas. If the canvas draws with the GPU (see @secref["canvas-gpu"]),
+then the bitmap also draws with the GPU. See also @racket[make-screen-bitmap]
 and @secref[#:doc '(lib "scribblings/draw/draw.scrbl") "Portability"].}
 
 

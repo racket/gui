@@ -16,11 +16,14 @@
          "../common/queue.rkt"
          "../common/backing-dc.rkt"
          "cg.rkt"
+         "gpu.rkt"
+         "../common/gpu.rkt"
          (only-in "image.rkt" draw-bitmap-to-cg))
 
 (provide 
  (protect-out dc%
-              do-backing-flush)
+              do-backing-flush
+              make-gpu-canvas-bitmap)
  display-bitmap-resolution
  make-screen-bitmap
  make-window-bitmap
@@ -58,11 +61,14 @@
                    g)))))
 
     ;; Use a quartz bitmap so that text looks good, unless drawing
-    ;; with Skia, which draws to an image bitmap:
+    ;; with Skia, which draws to an image bitmap or to a GPU bitmap:
     (define/override (make-backing-bitmap w h) 
       (if skia-requested?
-          (make-object bitmap% (max 1 w) (max 1 h) #f trans?
-                       (inexact->exact (display-bitmap-resolution 0 (lambda () 1))))
+          (or (let ([ctx (send canvas get-gpu-context)])
+                (and ctx
+                     (make-gpu-canvas-bitmap ctx w h trans?)))
+              (make-object bitmap% (max 1 w) (max 1 h) #f trans?
+                           (inexact->exact (display-bitmap-resolution 0 (lambda () 1)))))
           (make-window-bitmap w h (send canvas get-cocoa-window) 
                               trans?
                               (send canvas is-flipped?))))
@@ -163,6 +169,11 @@
          [(zero? r) 1.0]
          [else r]))
       1.0))
+
+;; A bitmap for a canvas that uses the GPU, at the same scale as non-GPU backing bitmaps
+(define (make-gpu-canvas-bitmap ctx w h alpha?)
+  (make-canvas-gpu-bitmap ctx w h alpha?
+                          (inexact->exact (display-bitmap-resolution 0 (lambda () 1)))))
 
 (define/top (make-screen-bitmap [exact-positive-integer? w]
                                 [exact-positive-integer? h])

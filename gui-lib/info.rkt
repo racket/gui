@@ -35,7 +35,7 @@
 
 (define pkg-authors '(mflatt robby))
 
-(define version "1.81")
+(define version "1.82")
 
 (define license
   '(Apache-2.0 OR MIT))
