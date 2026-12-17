@@ -7,7 +7,7 @@
                ["icons" #:version "1.3"]
                ["base" #:version "9.4.0.2"]
                ["syntax-color-lib" #:version "1.7"]
-               ["draw-lib" #:version "1.18"]
+               ["draw-lib" #:version "1.27"]
                ["snip-lib" #:version "1.6"]
                "wxme-lib"
                "pict-lib"

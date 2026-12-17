@@ -69,7 +69,7 @@
                                   (not (eq? 'windows (system-type)))
                                   ;; Recorded commands are replayed with Cairo, so
                                   ;; use a backing store when drawing with Skia
-                                  (not skia-requested?))
+                                  (not skia-in-use?))
                              1024
                              -1))
 

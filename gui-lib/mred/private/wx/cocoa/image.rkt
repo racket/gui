@@ -2,7 +2,7 @@
 (require ffi/unsafe
          ffi/unsafe/objc
          racket/class
-         (only-in racket/draw/private/cairo-dispatch cairo_surface_mark_dirty skia-requested?)
+         (only-in racket/draw/private/cairo-dispatch cairo_surface_mark_dirty skia-in-use?)
          (except-in racket/draw/unsafe/cairo cairo_surface_mark_dirty)
          racket/draw/private/local
          racket/draw/unsafe/bstr
@@ -189,7 +189,7 @@
 
 (define (image->bitmap i)
   (cond
-    [skia-requested?
+    [skia-in-use?
      (define s (tell #:type _NSSize i size))
      (define w (NSSize-width s))
      (define h (NSSize-height s))
