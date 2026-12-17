@@ -24,7 +24,7 @@
 ;;    draw the same way.
 
 (require racket/class
-         (only-in racket/draw/private/cairo-dispatch skia-requested?)
+         (only-in racket/draw/private/cairo-dispatch skia-in-use?)
          racket/draw/private/gpu-bitmap)
 
 (provide (protect-out gpu-requested?
@@ -70,7 +70,7 @@
 ;; A platform passes #f for `supported?` when the canvas's other styles or its kind rule out
 ;; the GPU, such as a 'gl canvas.
 (define (canvas-gpu-context style supported? get-shared-gpu)
-  (and skia-requested?
+  (and skia-in-use?
        supported?
        (gpu-requested? style)
        (let ([g (get-shared-gpu)])

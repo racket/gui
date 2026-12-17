@@ -5,7 +5,7 @@
          racket/draw/private/dc
          racket/draw/unsafe/cairo
          (only-in racket/draw/private/cairo-dispatch
-                  skia-requested? create-document-cr finish-document-cr
+                  skia-in-use? create-document-cr finish-document-cr
                   [cairo_destroy d:cairo_destroy]
                   [cairo_show_page d:cairo_show_page])
          racket/draw/private/bitmap
@@ -154,7 +154,7 @@
 
     ;; With Skia, pages are replayed into a PDF document that is drawn to the printer, so
     ;; the bitmap is used only for measuring
-    (super-make-object (if skia-requested?
+    (super-make-object (if skia-in-use?
                            (make-object bitmap% 1 1)
                            (make-object quartz-bitmap% 1 1)))
 
@@ -221,13 +221,14 @@
              (CGContextTranslateCTM cg 0 h)
              (CGContextScaleCTM cg 1 -1)
              (CGContextDrawPDFPage cg page)]
-            [(not skia-requested?)
+            [else
+             ;; Without Skia, or if its PDF document could not be created, replay the page
+             ;; with Cairo
              (let* ([surface (cairo_quartz_surface_create_for_cg_context cg w h)]
                     [cr (cairo_create surface)])
                (cairo_surface_destroy surface)
                (send (make-page-dc cr) replay-page current-page)
-               (cairo_destroy cr))]
-            [else (void)]))
+               (cairo_destroy cr))]))
 
         (tellv view-cocoa unlockFocus)))
 
@@ -240,21 +241,23 @@
                       (super-new)))))
 
     ;; With Skia, all pages are replayed once into a PDF document, which is kept until
-    ;; printing ends
+    ;; printing ends; 'none means that no document could be created
     (define pdf-doc #f)
     (define/private (get-pdf-document w h)
-      (or pdf-doc
-          (and skia-requested?
-               (let ([cr (create-document-cr 'pdf w h)])
-                 (and cr
-                      (let ([dc (make-page-dc cr)])
-                        (for ([i (in-range (length pages))])
-                          (send dc replay-page i)
-                          (d:cairo_show_page cr))
-                        (define bstr (finish-document-cr cr))
-                        (d:cairo_destroy cr)
-                        (set! pdf-doc (bytes->pdf-document bstr))
-                        pdf-doc))))))
+      (unless pdf-doc
+        (set! pdf-doc
+              (or (and skia-in-use?
+                       (let ([cr (create-document-cr 'pdf w h)])
+                         (and cr
+                              (let ([dc (make-page-dc cr)])
+                                (for ([i (in-range (length pages))])
+                                  (send dc replay-page i)
+                                  (d:cairo_show_page cr))
+                                (define bstr (finish-document-cr cr))
+                                (d:cairo_destroy cr)
+                                (bytes->pdf-document bstr)))))
+                  'none)))
+      (and (not (eq? pdf-doc 'none)) pdf-doc))
 
     (define/override (end-doc)
       (promote-to-gui!)
@@ -275,7 +278,7 @@
        (let ([front (get-front)])
          (tellv op-cocoa runOperation)
          (when pdf-doc
-           (CGPDFDocumentRelease pdf-doc)
+           (unless (eq? pdf-doc 'none) (CGPDFDocumentRelease pdf-doc))
            (set! pdf-doc #f))
          (when front
            (tellv (send front get-cocoa-window) makeKeyAndOrderFront: #f)))))))

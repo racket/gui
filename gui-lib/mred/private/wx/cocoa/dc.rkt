@@ -4,7 +4,7 @@
          ffi/unsafe
          ffi/unsafe/objc
          racket/draw/unsafe/cairo
-         (only-in racket/draw/private/cairo-dispatch skia-requested?)
+         (only-in racket/draw/private/cairo-dispatch skia-in-use?)
          racket/draw/private/bitmap
          racket/draw/private/local
          racket/draw/private/gl-context
@@ -63,7 +63,7 @@
     ;; Use a quartz bitmap so that text looks good, unless drawing
     ;; with Skia, which draws to an image bitmap or to a GPU bitmap:
     (define/override (make-backing-bitmap w h) 
-      (if skia-requested?
+      (if skia-in-use?
           (or (let ([ctx (send canvas get-gpu-context)])
                 (and ctx
                      (make-gpu-canvas-bitmap ctx w h trans?)))
@@ -177,7 +177,7 @@
 
 (define/top (make-screen-bitmap [exact-positive-integer? w]
                                 [exact-positive-integer? h])
-  (if skia-requested?
+  (if skia-in-use?
       (make-object bitmap% w h #f #t
                    (display-bitmap-resolution 0 void))
       (make-object quartz-bitmap% w h #t
@@ -186,7 +186,7 @@
 (define (make-window-bitmap w h win [trans? #t] [flipped? #f])
   (let ([w (max 1 w)]
         [h (max 1 h)])
-    (if (and win (not skia-requested?))
+    (if (and win (not skia-in-use?))
         (make-object layer-bitmap% w h win trans? flipped?)
         (make-screen-bitmap w h))))
 
