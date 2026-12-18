@@ -232,6 +232,22 @@
      (define t (new (text:all-string-snips-mixin text%)))
      (send t insert "abcdef\n")
      (send t insert (new snip%) (send t last-position))
+     (send t all-string-snips?)))
+
+  (check-true
+   (let ()
+     (define t (new (text:all-string-snips-mixin text%)))
+     (send t insert "abcdef")
+     (send t insert (new snip%) 3)
+     (send t delete 3 4)
+     (send t all-string-snips?)))
+
+  (check-true
+   (let ()
+     (define t (new (text:all-string-snips-mixin text%)))
+     (send t insert "abcdef")
+     (send t insert (new snip%) 3)
+     (send t delete 2 4)
      (send t all-string-snips?))))
 
 (require (only-in framework/private/text-normalize-paste as-a-paste))
