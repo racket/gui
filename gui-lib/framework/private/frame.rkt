@@ -1259,15 +1259,25 @@
       (void))
     
     (define/public (use-file-text-mode-changed)
-      (when (object? file-text-mode-msg)
+      (update-file-format-msgs))
+
+    (define/private (update-file-format-msgs)
+      (when (and (object? file-text-mode-msg) (object? wxme-msg))
         (define ed (get-info-editor))
-        (send file-text-mode-msg-parent change-children
-              (λ (l)
-                (if (and (is-a? ed text:info<%>)
-                         (eq? (system-type) 'windows)
-                         (send ed use-file-text-mode))
-                  (list file-text-mode-msg)
-                  '())))))
+        (define msgs
+          (append
+           (if (and (is-a? ed text:info<%>)
+                    (eq? (system-type) 'windows)
+                    (send ed use-file-text-mode))
+               (list file-text-mode-msg)
+               '())
+           (if (and (is-a? ed text:clever-file-format<%>)
+                    (is-a? ed text:all-string-snips<%>)
+                    (not (send ed all-string-snips?)))
+               (list wxme-msg)
+               '())))
+        (unless (equal? msgs (send file-text-mode-msg-parent get-children))
+          (send file-text-mode-msg-parent change-children (λ (l) msgs)))))
     
     (define/override (update-info)
       (super update-info)
@@ -1302,6 +1312,7 @@
                                            [stretchable-height #f]
                                            [parent (get-info-panel)]))
     (define file-text-mode-msg (new file-text-mode-msg% [parent file-text-mode-msg-parent]))
+    (define wxme-msg (new file-text-mode-msg% [parent file-text-mode-msg-parent] [str "WXME"]))
     (send file-text-mode-msg-parent change-children (λ (l) '()))
     (send (get-info-panel) change-children
           (λ (l)
@@ -1356,20 +1367,21 @@
 (define crlf-string "CRLF")
 (define file-text-mode-msg%
   (class canvas%
+    (init-field [str crlf-string])
     (inherit min-width min-height get-dc refresh)
     (define/override (on-paint)
       (define dc (get-dc))
       (send dc set-pen "black" 1 'transparent)
       (send dc set-brush "orange" 'solid)
-      (define-values (w h d a) (send dc get-text-extent crlf-string))
+      (define-values (w h d a) (send dc get-text-extent str))
       (send dc draw-rectangle 0 0 (+ w 4) h)
-      (send dc draw-text crlf-string 2 0))
+      (send dc draw-text str 2 0))
     (super-new)
     (inherit stretchable-width)
     (stretchable-width #f)
     (send (get-dc) set-font small-control-font)
     (let ()
-      (define-values (w h d a) (send (get-dc) get-text-extent crlf-string))
+      (define-values (w h d a) (send (get-dc) get-text-extent str))
       (min-width (inexact->exact (ceiling (+ w 4))))
       (min-height (inexact->exact (ceiling h))))))         
 
