@@ -146,9 +146,11 @@
         (case-lambda
           [() (super use-file-text-mode)]
           [(x) (super use-file-text-mode x)
-               (enqueue-for-frame
-                (λ (x) (send x use-file-text-mode-changed))
-                'framework:file-text-mode-changed)]))
+               (enqueue-file-format-update)]))
+      (define/private (enqueue-file-format-update)
+        (enqueue-for-frame
+         (λ (x) (send x use-file-text-mode-changed))
+         'framework:file-text-mode-changed))
     
       ;; maybe-queue-editor-position-update : -> void
       ;; updates the editor-position in the frame,
@@ -168,10 +170,12 @@
     
       (define/augment (after-insert start len)
         (maybe-queue-editor-position-update)
-        (inner (void) after-insert start len))
+        (inner (void) after-insert start len)
+        (enqueue-file-format-update))
       (define/augment (after-delete start len)
         (maybe-queue-editor-position-update)
-        (inner (void) after-delete start len))
+        (inner (void) after-delete start len)
+        (enqueue-file-format-update))
       (super-new)))
 
   (define clever-file-format<%> (interface ((class->interface text%))))
