@@ -1046,7 +1046,8 @@ A @racket[canvas%] or @racket[editor-canvas%] created with the
 change to use the GPU, except to request it.
 
 The @racket['gpu] style is a request: a canvas draws with the GPU only
-on Mac OS, only when @racketmodname[racket/draw] uses Skia (see
+on Mac OS (using Metal) and on Unix with GTK 3 (using OpenGL), only
+when @racketmodname[racket/draw] uses Skia (see
 @secref[#:doc '(lib "scribblings/draw/draw.scrbl") "skia-backend"]),
 and only when the GPU is available. A canvas with the @racket['gl] or
 @racket['combo] style does not draw with the GPU. Otherwise, the canvas
@@ -1055,7 +1056,11 @@ draws with the CPU, as if the style were not present.
 To request the GPU for all canvases without changing a program, set
 the @indexed-envvar{PLT_DRAW_GPU} environment variable to a value other
 than the empty string, @litchar{0}, or @litchar{no} before
-@racketmodname[racket/gui/base] is loaded.
+@racketmodname[racket/gui/base] is loaded. On Unix, OpenGL can be
+implemented in software, instead of by graphics hardware, and then the
+GPU is normally treated as unavailable; set @envvar{PLT_DRAW_GPU} to
+@litchar{software} to use OpenGL even in that case, which is useful
+mainly for testing.
 
 Drawing with the GPU can touch pixels slightly differently than
 drawing with the CPU, especially along antialiased edges. To make an

@@ -10,7 +10,7 @@
 ;; to ordinary rendering if Skia is not in use, if the platform has no GPU support, or if the
 ;; GPU is unavailable.
 ;;
-;; A platform's GPU module (such as "../cocoa/gpu.rkt") creates one shared GPU state with
+;; A platform's GPU module ("../cocoa/gpu.rkt" or "../gtk/gpu.rkt") creates one shared GPU state with
 ;; `make-shared-gpu-getter`, where the state holds a Skia GPU context (see
 ;; racket/draw/private/gpu-bitmap) and the native objects that the platform needs to present
 ;; to a window. The platform module also implements presenting a GPU bitmap to a canvas's
@@ -28,6 +28,7 @@
          racket/draw/private/gpu-bitmap)
 
 (provide (protect-out gpu-requested?
+                      software-gpu-allowed?
                       (struct-out shared-gpu)
                       make-shared-gpu-getter
                       canvas-gpu-context
@@ -36,6 +37,12 @@
 (define all-canvases-gpu?
   (let ([v (getenv "PLT_DRAW_GPU")])
     (and v (not (member v '("" "0" "no"))))))
+
+;; A platform's GPU API can be implemented in software. A platform module should treat that case
+;; as the GPU being unavailable, unless the environment variable specifically allows it, which is
+;; useful for testing.
+(define software-gpu-allowed?
+  (equal? (getenv "PLT_DRAW_GPU") "software"))
 
 ;; Reports whether a canvas with `style` asks to use the GPU
 (define (gpu-requested? style)
