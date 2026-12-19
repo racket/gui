@@ -1090,6 +1090,12 @@ get-argb-pixels], saving with @method[bitmap% save-file], and drawing
 the bitmap to a destination that does not draw with the GPU, such as
 a bitmap from @racket[make-bitmap] or a @racket[pdf-dc%].
 
+A bitmap that draws with the GPU cannot be used as the mask argument
+to @xmethod[dc<%> draw-bitmap] or @xmethod[dc<%> draw-bitmap-section],
+and @racket[exn:fail:contract] is raised if one is supplied. To use an
+image that is drawn with the GPU as a mask, copy it to a bitmap from
+@racket[make-bitmap] first.
+
 @history[#:added "1.82"]
 
 @; ----------------------------------------
