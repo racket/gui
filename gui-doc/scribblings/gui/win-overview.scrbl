@@ -1046,7 +1046,8 @@ A @racket[canvas%] or @racket[editor-canvas%] created with the
 change to use the GPU, except to request it.
 
 The @racket['gpu] style is a request: a canvas draws with the GPU only
-on Mac OS (using Metal) and on Unix with GTK 3 (using OpenGL), only
+on Mac OS (using Metal), Windows (using Direct3D 12), and on Unix with
+GTK 3 (using OpenGL), only
 when @racketmodname[racket/draw] uses Skia (see
 @secref[#:doc '(lib "scribblings/draw/draw.scrbl") "skia-backend"]),
 and only when the GPU is available. A canvas with the @racket['gl] or
@@ -1061,6 +1062,15 @@ implemented in software, instead of by graphics hardware, and then the
 GPU is normally treated as unavailable; set @envvar{PLT_DRAW_GPU} to
 @litchar{software} to use OpenGL even in that case, which is useful
 mainly for testing.
+
+On Windows, drawing with the GPU uses Direct3D 12. If Windows provides
+only a software implementation of Direct3D 12, which is common within a
+virtual machine, then the GPU is considered unavailable, but setting
+@envvar{PLT_DRAW_GPU} to @litchar{software} requests the GPU for all
+canvases and allows the software implementation. That setting is
+intended for testing, since it is normally slower than drawing without
+the GPU. Also on Windows, a canvas that is used with
+@racket[register-collecting-blit] stops drawing with the GPU.
 
 Drawing with the GPU can touch pixels slightly differently than
 drawing with the CPU, especially along antialiased edges. To make an
