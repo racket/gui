@@ -2,7 +2,8 @@
 (require scheme/class
          scheme/gui/base)
 
-(provide test-editor-admin%)
+(provide test-editor-admin%
+         test-editor-admin-with-dc%)
 
 (define the-dc
   (new (class* bitmap-dc% ()
@@ -42,3 +43,15 @@
 
     (define/override (scroll-to x y w h refresh? bias)
       (void))))
+
+
+;; in order to test that the sequence lock is handled correctly,
+;; we need an admin that actually has a dc
+(define test-editor-admin-with-dc%
+  (class test-editor-admin%
+    (define dc (make-object bitmap-dc% (make-bitmap 1 1)))
+    (define/override (get-dc [xb #f] [yb #f])
+      (when xb (set-box! xb 0.0))
+      (when yb (set-box! yb 0.0))
+      dc)
+    (super-new)))

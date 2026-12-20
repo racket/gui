@@ -773,21 +773,29 @@
                (not interrupt-seqs?))
       (push-streaks))
 
-    (end-streaks '(delayed))
+    (define outer-edit-sequence? (zero? delay-refresh))
+    (set! delay-refresh (add1 delay-refresh))
+
+    (ready!)
 
     (when (or (positive? s-noundomode)
               (not undoable?))
       (set! s-noundomode (add1 s-noundomode)))
-    
-    (if (zero? delay-refresh)
-        (begin
-          (when ALLOW-X-STYLE-SELECTION?
-            (set! need-x-copy? #t))
-          (set! delay-refresh 1)
-          (on-edit-sequence))
-        (set! delay-refresh (add1 delay-refresh)))
-    
-    (ready!))
+
+    (when (and outer-edit-sequence? ALLOW-X-STYLE-SELECTION?)
+      (set! need-x-copy? #t))
+
+    (when outer-edit-sequence?
+      (on-edit-sequence))
+
+    (end-streaks '(delayed))
+
+    ;; we need to set `need-x-copy?` to #t here because `end-streaks`
+    ;; may end up setting it back to #f (because it might call
+    ;; `do-set-position`). We had to set need-x-copy? earlier as well
+    ;; because it may have been needed during `on-edit-sequence`.
+    (when (and outer-edit-sequence? ALLOW-X-STYLE-SELECTION?)
+      (set! need-x-copy? #t)))
 
   (def/override (end-edit-sequence)
     (if (zero? delay-refresh)

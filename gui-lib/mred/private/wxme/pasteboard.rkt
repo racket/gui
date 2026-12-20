@@ -2007,11 +2007,13 @@
     (when (or (positive? s-noundomode)
               (not undoable?))
       (set! s-noundomode (add1 s-noundomode)))
-    (when (and (zero? sequence)
-               (zero? write-locked))
-      (on-edit-sequence))
+    (define outer-edit-sequence?
+      (and (zero? sequence)
+           (zero? write-locked)))
     (set! sequence (add1 sequence))
-    (ready!))
+    (ready!)
+    (when outer-edit-sequence?
+      (on-edit-sequence)))
 
   (def/override (end-edit-sequence)
     (set! sequence (sub1 sequence))
