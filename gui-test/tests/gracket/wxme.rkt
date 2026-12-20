@@ -2033,6 +2033,68 @@
   (expect (send t get-snip-location s) #f)
   (expect (send t get-snip-location s2) #f))
 
+
+
+;; ----------------------------------------
+;; tests for issue #387, sequence lock
+
+(define (edit-sequence-doesnt-deadlock? ed)
+  (define (start/end-edit-sequence)
+    (send ed begin-edit-sequence)
+    (send ed end-edit-sequence))
+  ;; if the thunk doesn't return in 100 seconds, assume a deadlock
+  (and (sync/timeout 100 (thread start/end-edit-sequence)) #t))
+
+(let ()
+  (define nested 0)
+  (define t
+    (new (class text%
+           (inherit begin-edit-sequence end-edit-sequence)
+           (define/override (after-set-position)
+             (set! nested (add1 nested))
+             (begin-edit-sequence)
+             (end-edit-sequence))
+           (super-new))))
+  (send t set-admin (new test-editor-admin-with-dc%))
+  (send t insert "(x)")
+  (send t refresh 0.0 0.0 100.0 100.0 'no-caret #f)
+  (send t flash-on 0 1)
+  (set! nested 0)
+  (expect (edit-sequence-doesnt-deadlock? t) #t)
+  (expect nested 1)
+  (expect (send t in-edit-sequence?) #f))
+
+(let ()
+  (define t
+    (new (class text%
+           (inherit begin-edit-sequence end-edit-sequence)
+           (define/override (on-edit-sequence)
+             (super on-edit-sequence)
+             (begin-edit-sequence)
+             (end-edit-sequence))
+           (super-new))))
+  (send t set-admin (new test-editor-admin-with-dc%))
+  (send t insert "x")
+  (send t refresh 0.0 0.0 100.0 100.0 'no-caret #f)
+  (expect (edit-sequence-doesnt-deadlock? t) #t)
+  (expect (send t in-edit-sequence?) #f))
+
+(let ()
+  (define pb
+    (new (class pasteboard%
+           (inherit begin-edit-sequence end-edit-sequence)
+           (define/override (on-edit-sequence)
+             (super on-edit-sequence)
+             (begin-edit-sequence)
+             (end-edit-sequence))
+           (super-new))))
+  (send pb set-admin (new test-editor-admin-with-dc%))
+  (send pb insert (make-object string-snip% "x"))
+  (send pb refresh 0.0 0.0 100.0 100.0 'no-caret #f)
+  (expect (edit-sequence-doesnt-deadlock? pb) #t)
+  (expect (send pb in-edit-sequence?) #f))
+
+
 ;; ----------------------------------------
 ;; Error reporting
 
