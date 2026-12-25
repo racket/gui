@@ -183,22 +183,35 @@
               (if (= sp (get-end-position))
                   (position-paragraph sp)
                   #f)))
+          (define-values (single-space single-w single-h right-space ls) (number-metrics dc dx))
+          (define fg (color-prefs:lookup-in-color-scheme 'framework:line-numbers))
           (for ([line (in-range start-line end-line)])
             (define y (line-location line))
             (define yb (line-location line #f))
             (define this-paragraph (line-paragraph line))
             (when (and (y . <= . bottom) (yb . >= . top))
-              (do-draw-single-line dc dx dy line y last-paragraph 
-                                   (and insertion-para
-                                        (= insertion-para this-paragraph))))
+              (draw-single-line/metrics dc dx dy line y last-paragraph
+                                        (and insertion-para
+                                             (= insertion-para this-paragraph))
+                                        single-space single-w single-h right-space ls fg))
             (set! last-paragraph this-paragraph))))
-    
-      (define/public (do-draw-single-line dc dx dy line y last-paragraph is-insertion-line?)
-        (define single-space (text-width dc "0"))
+
+      (define/private (number-metrics dc dx)
         (define-values (single-w single-h _1 _2) (send dc get-text-extent "0"))
+        (values (text-width dc "0")
+                single-w
+                single-h
+                (text-width dc (number-space))
+                (left-space dc dx)))
+
+      (define/public (do-draw-single-line dc dx dy line y last-paragraph is-insertion-line?)
+        (define-values (single-space single-w single-h right-space ls) (number-metrics dc dx))
+        (draw-single-line/metrics dc dx dy line y last-paragraph is-insertion-line?
+                                  single-space single-w single-h right-space ls
+                                  (color-prefs:lookup-in-color-scheme 'framework:line-numbers)))
+      (define/private (draw-single-line/metrics dc dx dy line y last-paragraph is-insertion-line?
+                                                single-space single-w single-h right-space ls fg)
         (define view (number->string (add1 (line-paragraph line))))
-        (define ls (left-space dc dx))
-        (define right-space (text-width dc (number-space)))
         (define final-x
           (+ ls
              (case alignment
@@ -237,8 +250,7 @@
            (send dc set-text-foreground text-fg)]
           [else
            (define text-fg (send dc get-text-foreground))
-           (send dc set-text-foreground
-                 (color-prefs:lookup-in-color-scheme 'framework:line-numbers))
+           (send dc set-text-foreground fg)
            (send dc draw-text view final-x final-y)
            (send dc set-text-foreground text-fg)]))
 
