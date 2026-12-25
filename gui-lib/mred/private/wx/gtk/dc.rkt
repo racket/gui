@@ -12,6 +12,8 @@
          "gl-context.rkt"
 	 "../../lock.rkt"
          "../common/backing-dc.rkt"
+         "../common/gpu.rkt"
+         racket/draw/private/gpu-bitmap
          racket/draw/unsafe/cairo
          racket/draw/private/dc
          racket/draw/private/bitmap
@@ -23,6 +25,7 @@
               do-backing-flush
               x11-bitmap%
               cairo-bitmap%
+              make-gpu-canvas-bitmap
 
               gdk_gc_new
               gdk_gc_unref
@@ -166,12 +169,18 @@
       (when gl (send gl gl-to-cairo-sync))
       (super surface-flush))
 
-    (super-make-object w h #f #t
-		       (if gtk3?
-			   (if gtk
-			       (->screen (exact->inexact (gtk_widget_get_scale_factor gtk)))
-			       (display-bitmap-resolution 0 (lambda () 1.0)))
-			   (->screen 1.0)))))
+    (super-make-object w h #f #t (cairo-bitmap-scale gtk))))
+
+(define (cairo-bitmap-scale gtk)
+  (if gtk3?
+      (if gtk
+          (->screen (exact->inexact (gtk_widget_get_scale_factor gtk)))
+          (display-bitmap-resolution 0 (lambda () 1.0)))
+      (->screen 1.0)))
+
+;; A bitmap for a canvas that uses the GPU, at the same scale as non-GPU backing bitmaps
+(define (make-gpu-canvas-bitmap ctx w h alpha? gtk)
+  (make-canvas-gpu-bitmap ctx w h alpha? (inexact->exact (cairo-bitmap-scale gtk))))
 
 (define gl-sync-bitmap-dc%
   (class -bitmap-dc%
@@ -234,6 +243,10 @@
 
     (define/override (make-backing-bitmap w h)
       (cond
+       [(let ([ctx (send canvas get-gpu-context)])
+          (and ctx
+               (make-gpu-canvas-bitmap ctx w h is-transparentish? (send canvas get-client-gtk))))
+        => values]
        [(and (not is-transparentish?)
 	     (not wayland?)
              (eq? 'unix (system-type)))
@@ -272,13 +285,15 @@
 (define (do-backing-flush canvas dc win-or-cr)
   (send dc on-backing-flush
         (lambda (bm)
-          (let ([w (box 0)]
-                [h (box 0)])
-            (send canvas get-client-size w h)
-            (let ([cr (if gtk3?
-			  win-or-cr
-			  (gdk_cairo_create win-or-cr))])
-	      (cairo_scale cr (->screen 1.0) (->screen 1.0))
-              (backing-draw-bm bm cr (unbox w) (unbox h) 0 0 (->screen 1.0))
-	      (unless gtk3?
-                (cairo_destroy cr)))))))
+          (unless (and (bm . is-a? . gpu-bitmap%)
+                       (send canvas present-gpu-backing bm win-or-cr))
+            (let ([w (box 0)]
+                  [h (box 0)])
+              (send canvas get-client-size w h)
+              (let ([cr (if gtk3?
+                            win-or-cr
+                            (gdk_cairo_create win-or-cr))])
+                (cairo_scale cr (->screen 1.0) (->screen 1.0))
+                (backing-draw-bm bm cr (unbox w) (unbox h) 0 0 (->screen 1.0))
+                (unless gtk3?
+                  (cairo_destroy cr))))))))

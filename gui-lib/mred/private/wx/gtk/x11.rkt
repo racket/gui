@@ -27,6 +27,7 @@
               _Visual
               _XVisualInfo
               _XVisualInfo-pointer
+              _XVisualInfo-pointer/null
               (struct-out XVisualInfo)
 	      _Window
 	      _Pixmap
