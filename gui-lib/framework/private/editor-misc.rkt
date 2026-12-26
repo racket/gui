@@ -506,7 +506,11 @@
   (cond
     [change-font-size-when-monitors-change?
      (define monitor-sizes (get-current-monitor-sizes))
-     (hash-ref (vector-ref v 0) monitor-sizes default-size)]
+     (cond
+       [monitor-sizes
+        (hash-ref (vector-ref v 0) monitor-sizes default-size)]
+       [else
+        default-size])]
     [else
      default-size]))
   
@@ -519,7 +523,6 @@
     (set-current-preferred-font-size
      (get-current-preferred-font-size))))
   
-  
 (define (set-current-preferred-font-size new-size)
   (unless (exact-nonnegative-integer? new-size)
     (raise-argument-error 'set-current-preferred-font-size
@@ -527,22 +530,27 @@
                           new-size))
   (define old-pref (preferences:get 'framework:standard-style-list:font-size))
   (define current-mons (get-current-monitor-sizes))
-  (define new-monitor-sizes
-    (hash-set (vector-ref old-pref 0)
-              current-mons
-              new-size))
-  (preferences:set 'framework:standard-style-list:font-size
-                   (vector new-monitor-sizes new-size)))
-  
+  (when current-mons
+    (define new-monitor-sizes
+      (hash-set (vector-ref old-pref 0)
+                current-mons
+                new-size))
+    (preferences:set 'framework:standard-style-list:font-size
+                     (vector new-monitor-sizes new-size))))
+
+;; get-current-monitor-sizes
+;; : -> (or/c #f (non-empty-listof (list/c exact-nonnegative-integer? exact-nonnegative-integer?)))
+;; sometimes, there are no monitors connected; return #f when that seems to be the case
+;; (to try to avoid recording any preferences during a state like that)
 (define (get-current-monitor-sizes)
   (let loop ([m (get-display-count)]
              [sizes '()])
     (cond
-      [(zero? m) sizes]
+      [(zero? m) (and (pair? sizes) sizes)]
       [else
        (define-values (w h) (get-display-size #:monitor (- m 1)))
        (loop (- m 1)
-             (if (and w h)
+             (if (and w h (positive? w) (positive? h))
                  (cons (list w h) sizes)
                  sizes))])))
   
