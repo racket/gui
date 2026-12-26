@@ -259,9 +259,11 @@
         (define line-x (line-x-coordinate dc dx))
         (define line-y1 (+ dy top))
         (define line-y2 (+ dy bottom))
-        (send dc set-pen (get-foreground) 1 'solid)
-        (send dc draw-line line-x line-y1
-              line-x line-y2))
+        (send dc set-pen "black" 1 'transparent)
+        (send dc set-brush (get-foreground) 'solid)
+        (send dc draw-rectangle
+              line-x line-y1
+              1 (max 0 (- line-y2 line-y1))))
     
       (define/private (line-x-coordinate dc dx)
         (define x (text-width dc (number-space)))
