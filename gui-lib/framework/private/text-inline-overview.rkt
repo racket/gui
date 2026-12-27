@@ -271,7 +271,8 @@
           ;; the the entire overview region, as scrolling
           ;; invalidates only the newly exposed region
           (when (get-admin)
-            (invalidate-entire-overview-region #f))))
+            (invalidate-entire-overview-region #f)))
+        (super after-scroll-to))
 
       (define/private (invalidate-entire-overview-region just-union? #:extra-left-width [extra-left-width 0])
         (define-values (view-height
