@@ -460,6 +460,7 @@
      (define-values (left top) (get-display-left-top-inset #:monitor m))
      (define-values (width height) (get-display-size #:monitor m))
      (and left top width height
+          (positive? width) (positive? height)
           (list left top width height)))))
 
 (define latest-monitor-information (compute-current-monitor-information))
@@ -470,6 +471,11 @@
         (λ ()
           (define new-monitor-information (compute-current-monitor-information))
           (cond
+            [(null? new-monitor-information)
+             ;; this is a bogus montior state or no monitors at all
+             ;; we don't want it to count, so we short-circuit the below
+             (set! pending-monitor-information #f)
+             (restart-montior-information-timer)]
             [pending-monitor-information
              (cond
                [(equal? pending-monitor-information new-monitor-information)
