@@ -146,7 +146,11 @@
             (when admin
               (send admin get-view bx by bw #f #f)
               (define y-coord (unbox by))
-              (unless (= y-coord 0)
+              (unless (or (= y-coord 0)
+                          (top . > . (+ y-coord
+                                        (get-first-line-height)
+                                        1
+                                        extra-fade-space)))
                 (define draw-first-line-number?
                   (and (is-a? this line-numbers<%>)
                        (send this showing-line-numbers?)))
