@@ -1,6 +1,7 @@
 #lang racket/base
 (require racket/unit
          racket/class
+         racket/match
          data/queue
          mred/mred-sig
          string-constants
@@ -692,7 +693,46 @@
     
       (define/public (get-start-of-line pos)
         (line-start-position (position-line pos)))
-    
+
+      (inherit invalidate-bitmap-cache)
+      (define/public (invalidate-bitmap-cache-for-scrolling region1 region2)
+        (cond
+          [(and region1 region2)
+           (define (spans-overlap? start1 size1 start2 size2)
+             (and (<= start1 (span-end start2 size2))
+                  (<= start2 (span-end start1 size1))))
+           (define (span-end start size)
+             (if (symbol? size) +inf.0 (+ start size)))
+           (match-define (vector x1 y1 w1 h1) region1)
+           (match-define (vector x2 y2 w2 h2) region2)
+           (cond
+             [(and (spans-overlap? x1 w1 x2 w2)
+                   (spans-overlap? y1 h1 y2 h2))
+              (define (merged-size start1 size1 start2 size2 min-start)
+                (match* (size1 size2)
+                  [('display-end _) 'display-end]
+                  [(_ 'display-end) 'display-end]
+                  [('end 'end) 'end]
+                  [('end _) 'display-end]
+                  [(_ 'end) 'display-end]
+                  [((? number?) (? number?))
+                   (- (max (+ start1 size1) (+ start2 size2))
+                      min-start)]))
+              (define x (min x1 x2))
+              (define y (min y1 y2))
+              (invalidate-bitmap-cache x y
+                                       (merged-size x1 w1 x2 w2 x)
+                                       (merged-size y1 h1 y2 h2 y))]
+             [else
+              (invalidate-bitmap-cache x1 y1 w1 h1)
+              (invalidate-bitmap-cache x2 y2 w2 h2)])]
+          [region1
+           (match-define (vector x1 y1 w1 h1) region1)
+           (invalidate-bitmap-cache x1 y1 w1 h1)]
+          [region2
+           (match-define (vector x2 y2 w2 h2) region2)
+           (invalidate-bitmap-cache x2 y2 w2 h2)]))
+
       (super-new)
       (set-autowrap-bitmap (initial-autowrap-bitmap))))
 

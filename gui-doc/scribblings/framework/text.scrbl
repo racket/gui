@@ -206,6 +206,42 @@
     Returns the result of @racket[icon:get-autowrap-bitmap] by default.
   }
 
+  @defmethod[(invalidate-bitmap-cache-for-scrolling (region1 (or/c (vector/c real?
+                                                                             real?
+                                                                             (or/c (and/c real? (not/c negative?))
+                                                                                   'end
+                                                                                   'display-end)
+                                                                             (or/c (and/c real? (not/c negative?))
+                                                                                   'end
+                                                                                   'display-end))
+                                                                   #f))
+                                                    (region2 (or/c (vector/c real?
+                                                                             real?
+                                                                             (or/c (and/c real? (not/c negative?))
+                                                                                   'end
+                                                                                   'display-end)
+                                                                             (or/c (and/c real? (not/c negative?))
+                                                                                   'end
+                                                                                   'display-end))
+                                                                   #f)))
+             void?]{
+  Calls @method[editor<%> invalidate-bitmap-cache] to invalidate both @racket[region1] and @racket[region2].
+
+  If one of @racket[region1] or @racket[region2] is false or
+  if they are both vectors and the corresponding regions overlap, calls
+  @racket[invalidate-bitmap-cache] only once (unioning the
+  regions if there are two of them). If there are two regions
+  and they don't overlap, calls
+  @racket[invalidate-bitmap-cache] twice.
+
+  This helper is designed for use when invalidating regions
+  when scrolling, where one region is the part of the editor
+  that needs to change before the scroll and the other is
+  after the scroll.
+
+  @history[#:added "1.82"]
+}
+
   @defmethod*[(((get-port-name) (or/c path-string? symbol? #f)))]{
     The result of this method is a symbol that identifies this editor and that
     is used as the port-name of a port that is read from this editor if this

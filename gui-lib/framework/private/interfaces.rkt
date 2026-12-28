@@ -64,7 +64,8 @@
     port-name-matches?
     after-set-port-unsaved-name
     set-port-unsaved-name
-    get-start-of-line))
+    get-start-of-line
+    invalidate-bitmap-cache-for-scrolling))
 
 (define frame:basic<%>
   (interface ((class->interface frame%))
