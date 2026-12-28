@@ -43,7 +43,10 @@
         (let ([xb (box 0)]
               [yb (box 0)])
           (wx:display-size xb yb full-screen? monitor
-                           (lambda () (esc #f #f)))
+                           (lambda ()
+                             (if (zero? monitor)
+                                 (esc 0 0)
+                                 (esc #f #f))))
           (values (unbox xb) (unbox yb))))))
 
   (define get-display-left-top-inset
@@ -53,12 +56,16 @@
       (let/ec esc
         (let ([xb (box 0)]
               [yb (box 0)])
-          (wx:display-origin xb yb advisory? monitor (lambda () (esc #f #f)))
+          (wx:display-origin xb yb advisory? monitor
+                             (lambda ()
+                               (if (zero? monitor)
+                                   (esc 0 0)
+                                   (esc #f #f))))
           (values (unbox xb) (unbox yb))))))
 
   (define get-display-count
     (lambda ()
-      (wx:display-count)))
+      (max 1 (wx:display-count))))
 
   (define get-display-backing-scale
     (lambda (#:monitor [monitor 0])
