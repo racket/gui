@@ -10,12 +10,14 @@
          "../common/event.rkt"
          "../common/freeze.rkt"
          "../common/queue.rkt"
+         "../common/gpu.rkt"
          "utils.rkt"
          "types.rkt"
          "const.rkt"
          "wndclass.rkt"
          "window.rkt"
          "dc.rkt"
+         "gpu.rkt"
          "item.rkt"
          "hbitmap.rkt"
          "gcwin.rkt"
@@ -161,6 +163,17 @@
 
      (define hwnd (or panel-hwnd canvas-hwnd))
      (define dc #f)
+
+     ;; The shared GPU context if this canvas uses the GPU, #f otherwise; can change to #f if the
+     ;; canvas must stop using the GPU (see `stop-gpu`)
+     (define gpu-context (canvas-gpu-context style
+                                             (not (or for-gl?
+                                                      panel-hwnd
+                                                      (is-panel?)))
+                                             get-shared-gpu))
+     (define/public (get-gpu-context) gpu-context)
+     (define gpu-presenter #f) ; created when first needed
+     (define gpu-present-needed? #t)
 
      (define next-scroll-is-change? #f)
 
@@ -339,6 +352,7 @@
 
      (define/public (queue-backing-flush)
        (unless for-gl?
+         (set! gpu-present-needed? #t)
          (InvalidateRect canvas-hwnd #f #f)
          (schedule-periodic-backing-flush)))
 
@@ -364,6 +378,38 @@
                  ;; invesitigation.
                  #;
                  (ValidateRect canvas-hwnd #f)))))
+
+     ;; Called by `do-backing-flush` in atomic mode to show the backing bitmap `bm` with the GPU,
+     ;; or with #f when there's nothing to show. The result is #f if the caller should draw to
+     ;; the window in the usual way, instead.
+     (define/public (show-backing-with-gpu bm)
+       (cond
+         [(not gpu-context) #f]
+         [(gpu-presentable? bm)
+          ;; Once presented, content stays until it's replaced, even when Windows asks for the
+          ;; window to be painted, so present only when the content has changed
+          (when gpu-present-needed?
+            (set! gpu-present-needed? #f)
+            (unless gpu-presenter
+              (set! gpu-presenter (make-gpu-presenter canvas-hwnd)))
+            (unless (present-gpu-bitmap gpu-presenter bm)
+              (stop-gpu)))
+          #t]
+         [else
+          (set! gpu-present-needed? #t)
+          (when gpu-presenter (hide-gpu-presenter gpu-presenter))
+          #f]))
+
+     ;; Permanently switches the canvas to drawing without the GPU
+     (define/private (stop-gpu)
+       (atomically
+        (when gpu-context
+          (set! gpu-context #f)
+          (when gpu-presenter
+            (hide-gpu-presenter gpu-presenter)
+            (set! gpu-presenter #f))
+          ;; discard GPU backing store and repaint
+          (reset-dc))))
 
      (define/public (worthwhile-to-paint?)
        (is-shown-to-root?))
@@ -620,6 +666,9 @@
             (cons hdc r)))))
      
      (define/public (register-collecting-blit x y w h on off on-x on-y off-x off-y)
+       ;; Drawing during a garbage collection is limited to simple GDI operations on the window,
+       ;; and those would be hidden behind content that is presented by the GPU
+       (stop-gpu)
        (let ([on (fix-bitmap-size on w h on-x on-y)]
              [off (fix-bitmap-size off w h off-x off-y)])
          (let ([on-hbitmap (bitmap->hbitmap on)]

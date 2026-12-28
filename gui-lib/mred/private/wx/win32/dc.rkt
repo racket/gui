@@ -8,6 +8,7 @@
 	 "../../lock.rkt"
          "../common/backing-dc.rkt"
          "../common/delay.rkt"
+         "../common/gpu.rkt"
          racket/draw/unsafe/cairo
          racket/draw/private/dc
          racket/draw/private/bitmap
@@ -97,10 +98,18 @@
 	    (when v (set! gl v))
 	    v)))
 
+    ;; If the canvas has no background to draw, then use a bitmap with an alpha channel, so that
+    ;; the window's content shows through where nothing is drawn. If the canvas uses the GPU but
+    ;; the GPU can't make the bitmap (because it's too large, for example), then fall back to a
+    ;; non-GPU bitmap, which `do-backing-flush` draws as usual.
     (define/override (make-backing-bitmap w h)
-      (if (send canvas get-canvas-background-for-backing)
-          (make-object win32-bitmap% w h (send canvas get-hwnd))
-	  (make-object bitmap% w h #f #t (->screen 1.0))))
+      (define opaque? (and (send canvas get-canvas-background-for-backing) #t))
+      (define gpu-context (send canvas get-gpu-context))
+      (or (and gpu-context
+               (make-canvas-gpu-bitmap gpu-context w h (not opaque?) (->screen 1.0)))
+          (if opaque?
+              (make-object win32-bitmap% w h (send canvas get-hwnd))
+              (make-object bitmap% w h #f #t (->screen 1.0)))))
 
     (define/override (get-backing-size xb yb)
       (send canvas get-client-size xb yb))
@@ -128,56 +137,58 @@
 (define (do-backing-flush canvas dc hdc blit-clear-hbrush nada-clear-hbrush)
   (send dc on-backing-flush
         (lambda (bm)
-          (let ([w (box 0)]
-                [h (box 0)])
-            (send canvas get-client-size w h)
-	    (define sw (->screen (unbox w)))
-	    (define sh (->screen (unbox h)))
-	    (define r (make-RECT 0 0 sw sh))
-	    (when blit-clear-hbrush
-	      (FillRect hdc r blit-clear-hbrush))
-	    (define clip-type
-	      (if need-clip-refresh-workaround?
-		  (GetClipBox hdc r)
-		  SIMPLEREGION))
-	    (cond
-	     [(and need-clip-refresh-workaround?
-		   (not (and (= clip-type SIMPLEREGION)
-			     (= (RECT-left r) 0)
-			     (= (RECT-top r) 0)
-			     (= (RECT-right r) sw)
-			     (= (RECT-bottom r) sh))))
-	      ;; Another workaround: a clipping region installed by BeginPaint()
-	      ;; seems to interfere with Cairo drawing. So, draw to a
-	      ;; fresh context and copy back and forth using Win32.
-	      (define cw (- (RECT-right r) (RECT-left r)))
-	      (define ch (- (RECT-bottom r) (RECT-top r)))
-	      (let* ([surface (cairo_win32_surface_create_with_ddb hdc
-								   CAIRO_FORMAT_RGB24
-								   cw
-								   ch)]
-		     [cr (cairo_create surface)]
-		     [hdc2 (cairo_win32_surface_get_dc surface)])
-		(BitBlt hdc2 0 0 cw ch hdc (RECT-left r) (RECT-top r) SRCCOPY)
-		(cairo_scale cr (->screen 1.0) (->screen 1.0))
-		(backing-draw-bm bm cr (->normal sw) (->normal sh)
-				 (->normal (- (RECT-left r))) (->normal (- (RECT-top r)))
-				 (->screen 1.0))
-		(cairo_surface_flush surface)
-		(BitBlt hdc (RECT-left r) (RECT-top r) cw ch hdc2 0 0 SRCCOPY)
-		(cairo_surface_destroy surface)
-		(cairo_destroy cr))]
-	     [else
-	      (let* ([surface (cairo_win32_surface_create hdc)]
-		     [cr (cairo_create surface)])
-		(cairo_surface_destroy surface)
-		(cairo_scale cr (->screen 1.0) (->screen 1.0))
-		(backing-draw-bm bm cr (->normal sw) (->normal sh)
-				 0 0
-				 (->screen 1.0))
-		(cairo_destroy cr))])))
+          (unless (send canvas show-backing-with-gpu bm)
+            (let ([w (box 0)]
+                  [h (box 0)])
+              (send canvas get-client-size w h)
+  	    (define sw (->screen (unbox w)))
+  	    (define sh (->screen (unbox h)))
+  	    (define r (make-RECT 0 0 sw sh))
+  	    (when blit-clear-hbrush
+  	      (FillRect hdc r blit-clear-hbrush))
+  	    (define clip-type
+  	      (if need-clip-refresh-workaround?
+  		  (GetClipBox hdc r)
+  		  SIMPLEREGION))
+  	    (cond
+  	     [(and need-clip-refresh-workaround?
+  		   (not (and (= clip-type SIMPLEREGION)
+  			     (= (RECT-left r) 0)
+  			     (= (RECT-top r) 0)
+  			     (= (RECT-right r) sw)
+  			     (= (RECT-bottom r) sh))))
+  	      ;; Another workaround: a clipping region installed by BeginPaint()
+  	      ;; seems to interfere with Cairo drawing. So, draw to a
+  	      ;; fresh context and copy back and forth using Win32.
+  	      (define cw (- (RECT-right r) (RECT-left r)))
+  	      (define ch (- (RECT-bottom r) (RECT-top r)))
+  	      (let* ([surface (cairo_win32_surface_create_with_ddb hdc
+  								   CAIRO_FORMAT_RGB24
+  								   cw
+  								   ch)]
+  		     [cr (cairo_create surface)]
+  		     [hdc2 (cairo_win32_surface_get_dc surface)])
+  		(BitBlt hdc2 0 0 cw ch hdc (RECT-left r) (RECT-top r) SRCCOPY)
+  		(cairo_scale cr (->screen 1.0) (->screen 1.0))
+  		(backing-draw-bm bm cr (->normal sw) (->normal sh)
+  				 (->normal (- (RECT-left r))) (->normal (- (RECT-top r)))
+  				 (->screen 1.0))
+  		(cairo_surface_flush surface)
+  		(BitBlt hdc (RECT-left r) (RECT-top r) cw ch hdc2 0 0 SRCCOPY)
+  		(cairo_surface_destroy surface)
+  		(cairo_destroy cr))]
+  	     [else
+  	      (let* ([surface (cairo_win32_surface_create hdc)]
+  		     [cr (cairo_create surface)])
+  		(cairo_surface_destroy surface)
+  		(cairo_scale cr (->screen 1.0) (->screen 1.0))
+  		(backing-draw-bm bm cr (->normal sw) (->normal sh)
+  				 0 0
+  				 (->screen 1.0))
+  		(cairo_destroy cr))]))))
 	(if nada-clear-hbrush
 	    (lambda ()
+	      (send canvas show-backing-with-gpu #f)
 	      (define r (make-RECT 0 0 0 0))
 	      (GetClipBox hdc r)
 	      (FillRect hdc r nada-clear-hbrush))

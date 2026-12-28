@@ -1037,6 +1037,69 @@ sequence.
 
 @; ----------------------------------------
 
+@section[#:tag "canvas-gpu"]{Drawing with the GPU}
+
+A @racket[canvas%] or @racket[editor-canvas%] created with the
+@racket['gpu] style requests that drawing to the canvas use the GPU
+(graphics hardware) instead of the CPU. Drawing uses the same
+@racket[dc<%>] methods either way, so a program does not need to
+change to use the GPU, except to request it.
+
+The @racket['gpu] style is a request: a canvas draws with the GPU only
+on Mac OS (using Metal), Windows (using Direct3D 12), and on Unix with
+GTK 3 (using OpenGL), only
+when @racketmodname[racket/draw] uses Skia (see
+@secref[#:doc '(lib "scribblings/draw/draw.scrbl") "skia-backend"]),
+and only when the GPU is available. A canvas with the @racket['gl] or
+@racket['combo] style does not draw with the GPU. Otherwise, the canvas
+draws with the CPU, as if the style were not present.
+
+To request the GPU for all canvases without changing a program, set
+the @indexed-envvar{PLT_DRAW_GPU} environment variable to a value other
+than the empty string, @litchar{0}, or @litchar{no} before
+@racketmodname[racket/gui/base] is loaded. On Unix, OpenGL can be
+implemented in software, instead of by graphics hardware, and then the
+GPU is normally treated as unavailable; set @envvar{PLT_DRAW_GPU} to
+@litchar{software} to use OpenGL even in that case, which is useful
+mainly for testing.
+
+On Windows, drawing with the GPU uses Direct3D 12. If Windows provides
+only a software implementation of Direct3D 12, which is common within a
+virtual machine, then the GPU is considered unavailable, but setting
+@envvar{PLT_DRAW_GPU} to @litchar{software} requests the GPU for all
+canvases and allows the software implementation. That setting is
+intended for testing, since it is normally slower than drawing without
+the GPU. Also on Windows, a canvas that is used with
+@racket[register-collecting-blit] stops drawing with the GPU.
+
+Drawing with the GPU can touch pixels slightly differently than
+drawing with the CPU, especially along antialiased edges. To make an
+offscreen image that will be copied to a canvas, such as a buffer or a
+pre-rendered image, use the canvas's @xmethod[canvas% make-bitmap]
+method: for a canvas that draws with the GPU, the resulting bitmap
+also draws with the GPU, so copying the bitmap to the canvas produces
+the same pixels as drawing directly to the canvas. A bitmap created in
+other ways can also be drawn to a GPU canvas, but its image is drawn
+with the CPU, and its content is transferred to the GPU each time that
+it is drawn.
+
+Some operations on a bitmap that draws with the GPU must first copy
+its content from the GPU, so they are slower than for other bitmaps.
+Those operations include getting pixels with @method[bitmap%
+get-argb-pixels], saving with @method[bitmap% save-file], and drawing
+the bitmap to a destination that does not draw with the GPU, such as
+a bitmap from @racket[make-bitmap] or a @racket[pdf-dc%].
+
+A bitmap that draws with the GPU cannot be used as the mask argument
+to @xmethod[dc<%> draw-bitmap] or @xmethod[dc<%> draw-bitmap-section],
+and @racket[exn:fail:contract] is raised if one is supplied. To use an
+image that is drawn with the GPU as a mask, copy it to a bitmap from
+@racket[make-bitmap] first.
+
+@history[#:added "1.82"]
+
+@; ----------------------------------------
+
 @section[#:tag "display-resolution"]{Screen Resolution and Text Scaling}
 
 On Mac OS, screen sizes are described to users in terms of drawing

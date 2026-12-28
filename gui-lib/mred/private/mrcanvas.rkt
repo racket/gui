@@ -116,7 +116,7 @@
     (let ([cwho '(constructor canvas)])
       (check-container-parent cwho parent)
       (check-style cwho #f '(border hscroll vscroll gl deleted control-border combo no-autoclear 
-                                    transparent resize-corner no-focus)
+                                    transparent resize-corner no-focus gpu)
                    style)
       (check-callback cwho paint-callback)
       (check-label-string/false cwho label))
@@ -303,7 +303,7 @@
       (check-instance cwho internal-editor<%> "text% or pasteboard%" #t editor)
       (check-style cwho #f '(hide-vscroll hide-hscroll no-vscroll no-hscroll auto-vscroll auto-hscroll
                                           deleted control-border combo transparent no-border resize-corner
-                                          no-focus)
+                                          no-focus gpu)
                    style)
       (check-gauge-integer cwho scrolls-per-page)
       (check-label-string/false cwho label)

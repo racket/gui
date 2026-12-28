@@ -5,7 +5,11 @@
          ffi/unsafe/alloc
          "../../lock.rkt"
          "utils.rkt"
-         racket/draw/unsafe/cairo
+         (only-in racket/draw/unsafe/cairo
+                  cairo_image_surface_get_stride cairo_image_surface_get_data)
+         (prefix-in d: (only-in racket/draw/private/cairo-dispatch
+                                cairo_image_surface_get_data*
+                                cairo_surface_mark_dirty))
          racket/draw/private/local
          racket/draw/private/gl-context
          racket/draw/private/gl-config
@@ -189,7 +193,9 @@
 
         (define/override (surface-flush)
           (when (version-10.7-or-later?)
-            (define s (super get-cairo-surface))
+            ;; The target can be Racket-allocated memory or a Cairo surface
+            (define s (or (send this get-rsurface)
+                          (super get-cairo-surface)))
             (atomically
              (CGLSetCurrentContext cgl)
              (glReadPixels 0 0 width height GL_RGBA GL_UNSIGNED_BYTE bstr)
@@ -217,7 +223,8 @@
               (memcpy above-row below-row (* 4 width))
               (memcpy below-row row-bstr (* 4 width)))
             ;; assuming that stride = width
-            (memcpy (cairo_image_surface_get_data s) bstr (* width height 4)))
+            (memcpy (d:cairo_image_surface_get_data* s) bstr (* width height 4))
+            (d:cairo_surface_mark_dirty s))
           (super surface-flush))
 
         (define/override (release-bitmap-storage)

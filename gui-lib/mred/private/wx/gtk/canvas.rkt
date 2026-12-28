@@ -11,6 +11,7 @@
          racket/draw/unsafe/cairo
          "../common/backing-dc.rkt"
          "../common/canvas-mixin.rkt"
+         "../common/gpu.rkt"
          "../../syntax.rkt"
 	 "../../lock.rkt"
          "../common/event.rkt"
@@ -23,6 +24,7 @@
          "widget.rkt"
          "dc.rkt"
          "gl-context.rkt"
+         "gpu.rkt"
          "combo.rkt"
          "gcwin.rkt"
          "frame.rkt"
@@ -304,6 +306,19 @@
 
      (define transparentish? (or transparent? is-combo?))
 
+     ;; The shared GPU context if this canvas uses the GPU, #f otherwise
+     (define gpu-context (canvas-gpu-context style
+                                             (and gtk3?
+                                                  (not (or is-combo?
+                                                           for-gl?
+                                                           (is-panel?))))
+                                             get-shared-gpu))
+     (define/public (get-gpu-context) gpu-context)
+
+     ;; A texture or pixmap for showing the backing store, or #f if not yet needed; defined
+     ;; early, because `unrealize` can be called while the canvas is being initialized
+     (define gpu-target #f)
+
      (define margin (if has-border? 1 0))
 
      (define flush-win-box (mcons #f 0))
@@ -538,7 +553,20 @@
      (define/public (get-dc) dc)
 
      (define/public (make-compatible-bitmap w h)
-       (send dc make-backing-bitmap w h))
+       (or (and gpu-context
+                (make-gpu-canvas-bitmap gpu-context w h #t client-gtk))
+           (send dc make-backing-bitmap w h)))
+
+     ;; Called in atomic mode from a "draw" handler; a #f result means that the GPU bitmap must
+     ;; be drawn like other bitmaps
+     (define/public (present-gpu-backing bm cr)
+       (set! gpu-target (present-gpu-bitmap client-gtk cr bm gpu-target))
+       (and gpu-target #t))
+
+     (define/private (reset-gpu-target)
+       (atomically
+        (release-gpu-target gpu-target)
+        (set! gpu-target #f)))
 
      (define/public (get-scaled-client-size)
        (define wb (box #f))
@@ -624,6 +652,7 @@
 		  (set! flush-win-box (window->win-box (widget-window client-gtk)))
 		  flush-win-box)))))
      (define/public (unrealize)
+       (reset-gpu-target)
        (unrealize-win-box flush-win-box))
      (define/public (unmap)
        (reset-gl-context #f)

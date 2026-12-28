@@ -28,7 +28,42 @@
               install-gl-context
 	      gl-update-size
 	      gl-to-cairo-sync
-	      gl-reset-context))
+	      gl-reset-context
+
+              ;; for "gpu.rkt":
+              eglGetProcAddress
+              eglChooseConfig
+              eglBindAPI
+              eglCreateContext
+              eglMakeCurrent
+              eglGetCurrentDisplay
+              eglGetCurrentContext
+              eglGetCurrentSurface
+              EGL_OPENGL_API
+              EGL_RENDERABLE_TYPE
+              EGL_OPENGL_BIT
+              EGL_RED_SIZE
+              EGL_GREEN_SIZE
+              EGL_BLUE_SIZE
+              EGL_CONTEXT_MAJOR_VERSION
+              EGL_CONTEXT_MINOR_VERSION
+              EGL_CONTEXT_OPENGL_PROFILE_MASK
+              EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT
+              EGL_NONE
+              EGL_DRAW
+              EGL_READ
+              glXGetProcAddressARB
+              glXGetVisualFromFBConfig
+              glXMakeCurrent
+              glXMakeContextCurrent
+              glXGetCurrentContext
+              glXGetCurrentDisplay
+              glXGetCurrentDrawable
+              glXGetCurrentReadDrawable
+              glXCreatePixmap
+              glXDestroyPixmap
+              choose-glx-argb-pixmap-config
+              glx-create-context))
 
 (define (ffi-lib/complaint-on-failure name vers)
   (ffi-lib name vers
@@ -178,6 +213,15 @@
 ;; GLX 1.3 and later:
 (define GLX_X_RENDERABLE     #x8012)
 (define GLX_RGBA_TYPE        #x8014)
+;; Also GLX 1.3 and later, to select a framebuffer configuration:
+(define GLX_RED_SIZE         8)
+(define GLX_GREEN_SIZE       9)
+(define GLX_BLUE_SIZE        10)
+(define GLX_ALPHA_SIZE       11)
+(define GLX_DRAWABLE_TYPE    #x8010)
+(define GLX_RENDER_TYPE      #x8011)
+(define GLX_RGBA_BIT         #x1)
+(define GLX_PIXMAP_BIT       #x2)
 ;; GLX 1.4 and later:
 (define GLX_SAMPLES          #x186a1)
 (define GLX_SAMPLE_BUFFERS   #x186a0)
@@ -229,6 +273,22 @@
 (define-glx glXMakeCurrent
   (_fun _Display _XID _GLXContext -> _bool))
 
+(define-glx glXMakeContextCurrent
+  (_fun _Display _XID _XID _GLXContext -> _bool))
+(define-glx glXGetCurrentContext
+  (_fun -> _GLXContext))
+(define-glx glXGetCurrentDisplay
+  (_fun -> (_cpointer/null 'Display)))
+(define-glx glXGetCurrentDrawable
+  (_fun -> _XID))
+(define-glx glXGetCurrentReadDrawable
+  (_fun -> _XID))
+
+(define-glx glXCreatePixmap
+  (_fun _Display _GLXFBConfig _XID _pointer -> _XID))
+(define-glx glXDestroyPixmap
+  (_fun _Display _XID -> _void))
+
 (define-glx glXSwapBuffers
   (_fun _Display _XID -> _void))
 
@@ -236,7 +296,7 @@
   (_fun _Display _GLXContext -> _bool))
 
 (define-glx glXGetVisualFromFBConfig
-  (_fun _Display _GLXFBConfig -> _XVisualInfo-pointer)
+  (_fun _Display _GLXFBConfig -> _XVisualInfo-pointer/null)
   #:wrap (allocator XFree))
 
 (define-glx glXCreateGLXPixmap
@@ -633,6 +693,33 @@
   (if (null? cfgs)
       #f
       (car cfgs)))
+
+;; _Display int -> (or/c _GLXFBConfig #f)
+;;   for an X pixmap of depth 32, which has an alpha channel
+(define (choose-glx-argb-pixmap-config xdisplay xscreen)
+  (get-glx-version) ; raises an exception if the version is too old
+  (for/first ([cfg (in-list
+                    (cvector->list
+                     (glXChooseFBConfig xdisplay xscreen
+                                        (list GLX_DRAWABLE_TYPE GLX_PIXMAP_BIT
+                                              GLX_RENDER_TYPE GLX_RGBA_BIT
+                                              GLX_RED_SIZE 8
+                                              GLX_GREEN_SIZE 8
+                                              GLX_BLUE_SIZE 8
+                                              GLX_ALPHA_SIZE 8
+                                              None))))]
+              #:when (= 0 (glx-get-fbconfig-attrib xdisplay cfg GLX_SAMPLES 0))
+              #:when (let ([visual (glXGetVisualFromFBConfig xdisplay cfg)])
+                       (and visual (= 32 (XVisualInfo-depth visual)))))
+    cfg))
+
+;; _Display _GLXFBConfig -> (or/c _GLXContext #f)
+(define (glx-create-context xdisplay cfg)
+  (if (and (>= (get-glx-version) #e1.4)
+           (force lazy-GLX_ARB_create_context?)
+           (force lazy-GLX_ARB_create_context_profile?))
+      (glx-create-core-context xdisplay cfg #f)
+      (glx-create-new-context xdisplay cfg #f)))
 
 ;; (or/c #f _GtkWidget) (or/c _GdkDrawable (is-a/c bitmap%) gl-config% boolean? -> gl-context%
 ;;   where X11 uses _GdkDrawable = (or/c _GtkWindow _GdkPixmap)

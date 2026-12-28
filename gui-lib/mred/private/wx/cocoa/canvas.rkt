@@ -21,6 +21,8 @@
          "item.rkt"
          "gc.rkt"
          "image.rkt"
+         "gpu.rkt"
+         "../common/gpu.rkt"
          "panel.rkt"
          "../common/backing-dc.rkt"
          "../common/canvas-mixin.rkt"
@@ -94,6 +96,23 @@
 (define-objc-class RacketView NSView 
   #:mixins (RacketViewMixin)
   [wxb])
+
+;; A canvas that uses the GPU shows its backing store in a `CAMetalLayer`, which is a
+;; sublayer of the view's layer (see "gpu.rkt"); with `wantsUpdateLayer`, the view gets
+;; `updateLayer` instead of `drawRect:`
+(define-objc-class RacketGPUView NSView 
+  #:mixins (RacketViewMixin)
+  [wxb]
+  (-a _BOOL (wantsUpdateLayer) #t)
+  (-a #:async-apply (box (void))
+      _void (updateLayer)
+      (when wxb
+        (let ([wx (->wx wxb)])
+          (when wx
+            (send wx drawing-requested)
+            (unless (send wx paint-or-queue-paint)
+              ;; ensure that `nextEventMatchingMask:' returns
+              (post-dummy-event)))))))
 
 (define-objc-class RacketGLView NSOpenGLView
   #:mixins (RacketViewMixin)
@@ -367,9 +386,15 @@
               #f]))
 
      (define/public (do-canvas-backing-flush ctx*)
-       (define ctx (tell NSGraphicsContext currentContext))
-       (when ctx
-         (do-backing-flush this dc ctx (if is-combo? combo-dx 0) (if is-combo? combo-dy 0))))
+       (cond
+         [gpu-context
+          (send dc on-backing-flush
+                (lambda (bm) (present-gpu-bitmap content-cocoa bm))
+                (lambda () (hide-gpu-layer content-cocoa)))]
+         [else
+          (define ctx (tell NSGraphicsContext currentContext))
+          (when ctx
+            (do-backing-flush this dc ctx (if is-combo? combo-dx 0) (if is-combo? combo-dy 0)))]))
 
      ;; not used, because Cocoa canvas refreshes do not go through
      ;;  the eventspace queue:
@@ -405,6 +430,16 @@
      (define is-gl? (and (not is-combo?) (memq 'gl style)))
      (define want-sync-gl? (and is-gl? gl-config (send gl-config get-sync-swap)))
      (define/public (can-gl?) is-gl?)
+
+     ;; The shared GPU context if this canvas uses the GPU, #f otherwise
+     (define gpu-context (canvas-gpu-context style
+                                             (not (or is-combo?
+                                                      is-gl?
+                                                      ;; A panel canvas has children in its
+                                                      ;; view's layer
+                                                      (is-panel?)))
+                                             get-shared-gpu))
+     (define/public (get-gpu-context) gpu-context)
      (define/public (sync-gl?) want-sync-gl?)
 
      (define dc #f)
@@ -437,7 +472,10 @@
                                           (max 0 (- h (if hscroll? scroll-width 0) (* 2 y-margin)))))])
          (as-objc-allocation
           (if (or is-combo? (not (memq 'gl style)))
-              (tell (tell (if is-combo? RacketComboBox RacketView)
+              (tell (tell (cond
+                            [is-combo? RacketComboBox]
+                            [gpu-context RacketGPUView]
+                            [else RacketView])
                           alloc)
                     initWithFrame: #:type _NSRect r)
               (let* ([share-context (and gl-config (send gl-config get-share-context))]
@@ -464,6 +502,10 @@
      (tell #:type _void cocoa addSubview: content-cocoa)
      (set-ivar! content-cocoa wxb (->wxb this))
 
+     (when gpu-context
+       (tellv content-cocoa setWantsLayer: #:type _BOOL #t)
+       (configure-gpu-layer content-cocoa (memq 'transparent style)))
+
      (when is-combo?
        (tellv content-cocoa setEditable: #:type _BOOL #f)
        (tellv content-cocoa setDelegate: content-cocoa)
@@ -484,7 +526,9 @@
      (define/public (get-dc) dc)
 
      (define/public (make-compatible-bitmap w h)
-       (make-window-bitmap w h (get-cocoa-window)))
+       (or (and gpu-context
+                (make-gpu-canvas-bitmap gpu-context w h #t))
+           (make-window-bitmap w h (get-cocoa-window))))
 
      (define/override (fix-dc [refresh? #t])
        (when (pair? blits)

@@ -17,6 +17,7 @@
 (provide (protect-out gtk-start-event-pump
                       try-to-sync-refresh
                       set-widget-hook!
+                      set-gtk-iteration-wrapper!
                       x11-display)
 	 wayland?
 	 recent-event-time
@@ -234,11 +235,18 @@
 (keep-forever event-dispatch)
 (keep-forever uninstall)
 
+;; Can be replaced to adjust native state around event handling, which includes drawing
+;; windows; the wrapper is called in atomic mode with a thunk
+(define gtk-iteration-wrapper #f)
+(define (set-gtk-iteration-wrapper! proc) (set! gtk-iteration-wrapper proc))
+
 (define (dispatch-all-ready)
   (pre-event-sync #f)
   (clean-up-destroyed)
   (when (gtk_events_pending)
-    (gtk_main_iteration_do #f)
+    (if gtk-iteration-wrapper
+        (gtk-iteration-wrapper (lambda () (gtk_main_iteration_do #f)))
+        (gtk_main_iteration_do #f))
     (dispatch-all-ready)))
 
 (define-gdk gdk_window_process_all_updates (_fun -> _void))
