@@ -23,9 +23,10 @@
   (define dark-first-line-color (make-object color% 50 0 50))
 
   (define first-line-mixin
-    (mixin ((class->interface text%)) (first-line<%>)
+    (mixin (text:basic<%>) (first-line<%>)
       (inherit get-text paragraph-end-position get-admin invalidate-bitmap-cache position-location
-               scroll-to local-to-global get-dc get-padding)
+               scroll-to local-to-global get-dc get-padding
+               invalidate-bitmap-cache-for-scrolling)
       (define bx (box 0))
       (define by (box 0))
       (define bw (box 0))
@@ -119,17 +120,10 @@
         (set! to-invalidate (get-region-to-draw)))
       (define/override (after-scroll-to)
         (super after-scroll-to)
-        (define (maybe-invalidate)
-          (when to-invalidate
-            (invalidate-bitmap-cache
-             (list-ref to-invalidate 0)
-             (list-ref to-invalidate 1)
-             (list-ref to-invalidate 2)
-             (list-ref to-invalidate 3))
-            (set! to-invalidate #f)))
-        (maybe-invalidate)
-        (set! to-invalidate (get-region-to-draw))
-        (maybe-invalidate))
+        (invalidate-bitmap-cache-for-scrolling
+         to-invalidate
+         (get-region-to-draw))
+        (set! to-invalidate #f))
       (define/private (get-region-to-draw)
         (cond
           [(show-first-line?)
@@ -139,7 +133,7 @@
               (send admin get-view bx by bw #f #f)
               (define first-line (get-text 0 (paragraph-end-position 0)))
               (define-values (tw th _1 _2) (send (get-dc) get-text-extent first-line (get-font)))
-              (list (unbox bx) (unbox by) (unbox bw) (+ th extra-fade-space))]
+              (vector (unbox bx) (unbox by) (unbox bw) (+ th extra-fade-space))]
              [else #f])]
           [else #f]))
 

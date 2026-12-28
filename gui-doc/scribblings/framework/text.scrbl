@@ -463,7 +463,7 @@
  }
 }
 
-@definterface[text:first-line<%> (text%)]{
+@definterface[text:first-line<%> (text:basic<%>)]{
 
   Objects implementing this interface, when @method[text:first-line<%>
   highlight-first-line] is invoked with @racket[#t], always show their first
